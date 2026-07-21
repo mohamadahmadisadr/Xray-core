@@ -488,7 +488,10 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 		panic("`scMaxEachPostBytes` should be bigger than 0")
 	}
 
-	maxUploadSize := scMaxEachPostBytes.rand()
+	// Platform-clamped (iOS bounds per-connection upload buffering against the NE
+	// jetsam cap); see upload_limit_ios.go. Smaller client POSTs are always compatible
+	// with the server's scMaxEachPostBytes, which only rejects LARGER ones.
+	maxUploadSize := clampUploadSize(scMaxEachPostBytes.rand())
 	// WithSizeLimit(0) will still allow single bytes to pass, and a lot of
 	// code relies on this behavior. Subtract 1 so that together with
 	// uploadWriter wrapper, exact size limits can be enforced
