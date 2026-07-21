@@ -6,10 +6,13 @@ package splithttp
 // x/net http2.Transport grants the server a 1GiB connection-level receive window and
 // 4MiB per stream — data the server may push that sits in Go heap until the tunnel
 // drains it, so a multi-stream download (speedtest) turns that license into tens of MB
-// of live heap. 2MiB per connection bounds h2-buffered download data regardless of
-// stream count; 512KiB per stream still allows ~80Mbps per stream at 50ms RTT, and
-// parallel streams aggregate above that. Applied by newH2Transport (h2_transport.go).
+// of live heap. The connection-level cap bounds h2-buffered download data regardless of
+// stream count; xhttp opens up to 6 h2 connections, so 1MiB/conn = 6MiB total ceiling
+// (halved from 2MiB in round 6: with every individual cap holding, the SUM of all
+// per-connection ceilings still breached the budget when a burst filled them all
+// simultaneously). 1MiB/conn still allows ~160Mbps per connection at 50ms RTT —
+// ~1Gbps aggregate across 6. Applied by newH2Transport (h2_transport.go).
 const (
-	h2MaxReceiveBufferPerConnection = 2 << 20   // 2MiB
-	h2MaxReceiveBufferPerStream     = 512 << 10 // 512KiB
+	h2MaxReceiveBufferPerConnection = 1 << 20   // 1MiB
+	h2MaxReceiveBufferPerStream     = 256 << 10 // 256KiB
 )

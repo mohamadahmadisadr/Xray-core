@@ -9,11 +9,16 @@ import (
 // iOS Network Extensions run under a fatal 50MB phys_footprint jetsam cap. The default
 // (desktop) ranges let every TCP connection auto-tune its buffers up to 8MiB RX + 6MiB TX
 // of live, GC-unreclaimable heap — a multi-stream download/speedtest breaches the cap in
-// under a second. These values mirror sing-tun's iOS tuning (32KiB default, 128KiB max),
-// which is field-proven to keep multi-stream throughput workloads a few MiB total.
+// under a second. 32KiB default mirrors sing-tun's iOS tuning; the max is 64KiB, half of
+// sing-tun's 128KiB: with connection COUNTS also capped (below), the kill observed
+// 2026-07-21 round 6 happened with every individual cap holding — the SUM of all
+// per-connection ceilings across ~100 connections exceeded the budget when a burst
+// filled them simultaneously, so each term was halved. The buffer only bounds the
+// app↔tun leg, whose RTT is sub-millisecond, so 64KiB does not meaningfully limit
+// per-stream throughput.
 const (
 	tcpBufDefSizeIOS = 1 << 15 // 32KiB
-	tcpBufMaxSizeIOS = 1 << 17 // 128KiB
+	tcpBufMaxSizeIOS = 1 << 16 // 64KiB
 
 	tcpRXBufMinSize = tcp.MinBufferSize
 	tcpRXBufDefSize = tcpBufDefSizeIOS
