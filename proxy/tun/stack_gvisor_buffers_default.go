@@ -22,4 +22,8 @@ const (
 	// 0 = unlimited concurrent tun UDP sessions; see the ios file for why that
 	// platform caps them.
 	maxConcurrentUDPSessions = 0
+
+	// 0 = unlimited concurrent TCP connections; see the ios file for why that
+	// platform caps them.
+	maxConcurrentTCPConnections = 0
 )

@@ -2,6 +2,7 @@ package tun
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/common/errors"
@@ -35,6 +36,13 @@ type stackGVisor struct {
 	handler     *Handler
 	stack       *stack.Stack
 	endpoint    stack.LinkEndpoint
+
+	// Live TCP connection count, for maxConcurrentTCPConnections (iOS only; see
+	// stack_gvisor_buffers_ios.go). Unlike UDP sessions, an established TCP connection
+	// is never evicted to make room — killing one mid-flight is a user-visible broken
+	// transfer, so at the cap new SYNs are refused instead (an ordinary, retryable
+	// "connection refused", the same as a real connection-table-full condition).
+	tcpConnCount atomic.Int32
 }
 
 // NewStack builds new ip stack (using gVisor)
@@ -63,6 +71,22 @@ func (t *stackGVisor) Start() error {
 
 	tcpForwarder := tcp.NewForwarder(ipStack, 0, 65535, func(r *tcp.ForwarderRequest) {
 		go func(r *tcp.ForwarderRequest) {
+			// Every accepted connection carries its own gVisor buffers, transport
+			// stream, and copy-loop goroutines (see stack_gvisor_buffers_ios.go);
+			// ordinary heavy browsing (a page plus its subresources) can concurrently
+			// open enough of them to multiply those per-connection clamps past the
+			// jetsam cap even with no synthetic benchmark running (observed: ~84
+			// concurrent connections contributing to a 45MB+ climb, 2026-07-21). At
+			// the cap, refuse the new SYN rather than accept it — an established
+			// connection is never torn down to make room, since killing one mid-flight
+			// is a user-visible broken transfer, while a refused new connection is the
+			// same ordinary, retryable outcome as a real connection-table-full limit.
+			if maxConcurrentTCPConnections > 0 && t.tcpConnCount.Load() >= int32(maxConcurrentTCPConnections) {
+				errors.LogDebug(t.ctx, "tcp connection cap ", maxConcurrentTCPConnections, " reached; refusing new connection ", r.ID().RemoteAddress.String())
+				r.Complete(true)
+				return
+			}
+
 			var wq waiter.Queue
 			id := r.ID()
 
@@ -73,6 +97,8 @@ func (t *stackGVisor) Start() error {
 				r.Complete(true)
 				return
 			}
+			t.tcpConnCount.Add(1)
+			defer t.tcpConnCount.Add(-1)
 
 			options := ep.SocketOptions()
 			options.SetKeepAlive(false)

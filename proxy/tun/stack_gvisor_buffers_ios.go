@@ -39,4 +39,20 @@ const (
 	// (in-flight DNS + QUIC + calls); a flood evicts its own oldest flows instead of
 	// growing the process.
 	maxConcurrentUDPSessions = 48
+
+	// Cap on concurrent TCP connections accepted by the tun forwarder (stack_gvisor.go).
+	// This is a system-wide, full-tunnel VPN, so the count is every app's connections
+	// combined, not one browser tab: ordinary heavy use (a page plus its subresources,
+	// alongside whatever else is running) reached ~84 concurrent connections and was
+	// still climbing when it contributed to a 45MB+ footprint and a kill (observed
+	// 2026-07-21) — no synthetic speed test involved, just normal browsing. Unlike UDP,
+	// an accepted TCP connection is never evicted to make room (see tcpConnCount in
+	// stack_gvisor.go for why); at the cap, new SYNs are refused instead. 64 sits well
+	// below the 84 that was already dangerous, combined with the 48 UDP cap for a
+	// ~112 worst-case total versus the ~139 that was already fatal, while still well
+	// above what HTTP/2 multiplexing needs for even a heavy page (most sites use one
+	// real TCP connection per origin). A refused connection is ordinary and retryable
+	// (a failed resource load), unlike a jetsam kill that drops every open connection
+	// at once.
+	maxConcurrentTCPConnections = 64
 )
