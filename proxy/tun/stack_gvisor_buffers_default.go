@@ -18,4 +18,8 @@ const (
 	// Per-UDP-session egress queue depth (udp_fullcone.go); see the ios file for why
 	// that platform clamps it.
 	udpEgressQueueLen = 1024
+
+	// 0 = unlimited concurrent tun UDP sessions; see the ios file for why that
+	// platform caps them.
+	maxConcurrentUDPSessions = 0
 )

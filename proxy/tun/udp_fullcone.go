@@ -21,6 +21,10 @@ type udpConnectionHandler struct {
 	sync.RWMutex
 
 	udpConns map[net.Destination]*udpConn
+	// Creation order of live sessions, for oldest-first eviction when
+	// maxConcurrentUDPSessions caps the map (may hold stale entries for sessions
+	// that already closed themselves; eviction skips those).
+	order []net.Destination
 
 	handleConnection func(conn net.Conn, dest net.Destination)
 	writePacket      func(data []byte, src net.Destination, dst net.Destination) error
@@ -60,9 +64,40 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 
 	conn, found = u.udpConns[src]
 	if !found {
+		// Every UDP session fans out into its own proxied connection downstream
+		// (goroutines, transport stream, upload buffering), so unbounded session
+		// count multiplies every per-connection cost. When capped (iOS; see
+		// maxConcurrentUDPSessions), evict the oldest live session instead of
+		// refusing the new one — refusal would starve fresh DNS lookups behind
+		// stale flows, while evicting an old UDP flow is ordinary UDP loss.
+		if maxConcurrentUDPSessions > 0 {
+			for len(u.udpConns) >= maxConcurrentUDPSessions && len(u.order) > 0 {
+				oldest := u.order[0]
+				u.order = u.order[1:]
+				if old, ok := u.udpConns[oldest]; ok {
+					delete(u.udpConns, oldest)
+					close(old.egress)
+					errors.LogDebug(context.Background(), "udp session cap ", maxConcurrentUDPSessions, " reached; evicted oldest session ", oldest.NetAddr())
+				}
+			}
+		}
+		// Compact stale order entries (sessions that closed themselves leave their
+		// slot behind) once they clearly dominate, so the slice can't grow
+		// unboundedly over a long-lived tunnel.
+		if len(u.order) > 2*len(u.udpConns)+64 {
+			live := u.order[:0]
+			for _, k := range u.order {
+				if _, ok := u.udpConns[k]; ok {
+					live = append(live, k)
+				}
+			}
+			u.order = live
+		}
+
 		egress := make(chan *packet, udpEgressQueueLen)
 		conn = &udpConn{handler: u, egress: egress, src: src, dst: dst}
 		u.udpConns[src] = conn
+		u.order = append(u.order, src)
 
 		go u.handleConnection(conn, dst)
 	}
@@ -78,11 +113,13 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 	}
 }
 
-func (u *udpConnectionHandler) connectionFinished(src net.Destination) {
+func (u *udpConnectionHandler) connectionFinished(c *udpConn) {
 	u.Lock()
-	conn, found := u.udpConns[src]
-	if found {
-		delete(u.udpConns, src)
+	// Identity check, not just src lookup: after a capacity eviction the same src can
+	// already map to a NEW session, which the evicted session's deferred Close must
+	// not tear down.
+	if conn, found := u.udpConns[c.src]; found && conn == c {
+		delete(u.udpConns, c.src)
 		close(conn.egress)
 	}
 	u.Unlock()
@@ -161,7 +198,7 @@ func (c *udpConn) Write(p []byte) (int, error) {
 }
 
 func (c *udpConn) Close() error {
-	c.handler.connectionFinished(c.src)
+	c.handler.connectionFinished(c)
 
 	return nil
 }

@@ -25,8 +25,18 @@ const (
 
 	// Per-UDP-session egress queue (udp_fullcone.go). Each queued packet is a heap-cloned
 	// slice up to MTU bytes, so the desktop depth of 1024 licenses ~1.5MiB per session —
-	// ~100 concurrent sessions (DNS, QUIC probes, STUN) make that another jetsam hazard.
-	// UDP is lossy by design and the queue already drops on overflow; 64 (~96KiB/session)
+	// concurrent sessions (DNS, QUIC probes, STUN) make that another jetsam hazard.
+	// UDP is lossy by design and the queue already drops on overflow; 32 (~48KiB/session)
 	// keeps bursts intact while bounding the total.
-	udpEgressQueueLen = 64
+	udpEgressQueueLen = 32
+
+	// Cap on concurrent tun UDP sessions (udp_fullcone.go), evicting oldest-first at the
+	// limit. Every session fans out into its own proxied connection — goroutines, a
+	// transport stream, upload buffering — so the per-session cost is bounded but the
+	// COUNT was not: a UDP-heavy speedtest phase reached 220 live sessions and ~1000
+	// goroutines (observed 2026-07-21), multiplying the per-connection clamps past the
+	// 50MB jetsam cap. 48 concurrent sessions is ample for real phone workloads
+	// (in-flight DNS + QUIC + calls); a flood evicts its own oldest flows instead of
+	// growing the process.
+	maxConcurrentUDPSessions = 48
 )
