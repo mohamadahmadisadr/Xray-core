@@ -22,15 +22,10 @@ import (
 
 const (
 	defaultNIC tcpip.NICID = 1
-
-	tcpRXBufMinSize = tcp.MinBufferSize
-	tcpRXBufDefSize = tcp.DefaultSendBufferSize
-	tcpRXBufMaxSize = 8 << 20 // 8MiB
-
-	tcpTXBufMinSize = tcp.MinBufferSize
-	tcpTXBufDefSize = tcp.DefaultReceiveBufferSize
-	tcpTXBufMaxSize = 6 << 20 // 6MiB
 )
+
+// TCP buffer size ranges are platform-dependent: see stack_gvisor_buffers_ios.go and
+// stack_gvisor_buffers_default.go.
 
 // stackGVisor is ip stack implemented by gVisor package
 type stackGVisor struct {
