@@ -22,4 +22,11 @@ const (
 	tcpTXBufMinSize = tcp.MinBufferSize
 	tcpTXBufDefSize = tcpBufDefSizeIOS
 	tcpTXBufMaxSize = tcpBufMaxSizeIOS
+
+	// Per-UDP-session egress queue (udp_fullcone.go). Each queued packet is a heap-cloned
+	// slice up to MTU bytes, so the desktop depth of 1024 licenses ~1.5MiB per session —
+	// ~100 concurrent sessions (DNS, QUIC probes, STUN) make that another jetsam hazard.
+	// UDP is lossy by design and the queue already drops on overflow; 64 (~96KiB/session)
+	// keeps bursts intact while bounding the total.
+	udpEgressQueueLen = 64
 )

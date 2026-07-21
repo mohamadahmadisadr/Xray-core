@@ -14,4 +14,8 @@ const (
 	tcpTXBufMinSize = tcp.MinBufferSize
 	tcpTXBufDefSize = tcp.DefaultReceiveBufferSize
 	tcpTXBufMaxSize = 6 << 20 // 6MiB
+
+	// Per-UDP-session egress queue depth (udp_fullcone.go); see the ios file for why
+	// that platform clamps it.
+	udpEgressQueueLen = 1024
 )
